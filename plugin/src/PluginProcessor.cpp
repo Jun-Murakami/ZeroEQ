@@ -67,9 +67,129 @@ ZeroEQAudioProcessor::ZeroEQAudioProcessor()
 {
     // WebView 起動診断ログ + Linux 描画/起動緩和策（エディタ生成より前に実行）
     wvdiag::DiagnosticLog::install(ZEROEQ_PRODUCT_NAME, ZEROEQ_VERSION_STRING);
+
+#if ZEROEQ_ENABLE_REMOTE
+    // 作るだけでは通信しない。読み込みから 1.5 秒たってから JmRemote Hub を探し、見つけたらつなぐ
+    //  （プラグインスキャンで一瞬だけ作られるインスタンスはつながらない）。
+    remote = std::make_unique<jmremote::JuceRemoteSession>(*this, parameters, ze::remote::makeProduct(*this));
+#endif
 }
 
-ZeroEQAudioProcessor::~ZeroEQAudioProcessor() = default;
+ZeroEQAudioProcessor::~ZeroEQAudioProcessor()
+{
+#if ZEROEQ_ENABLE_REMOTE
+    // 通信スレッドを止め、スマホのメーター受信分の acquire を返してもらう（他のメンバーが消える前に）
+    remote.reset();
+#endif
+    snapshotTimer.stopTimer();
+}
+
+void ZeroEQAudioProcessor::acquireMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    ++meterSnapshotUsers;
+    updateSnapshotTimer();
+}
+
+void ZeroEQAudioProcessor::releaseMeterSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (meterSnapshotUsers > 0)
+        --meterSnapshotUsers;
+    updateSnapshotTimer();
+}
+
+void ZeroEQAudioProcessor::acquireSpectrumSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    ++spectrumSnapshotUsers;
+    updateSnapshotTimer();
+}
+
+void ZeroEQAudioProcessor::releaseSpectrumSnapshot()
+{
+    jassert(juce::MessageManager::existsAndIsCurrentThread());
+    if (spectrumSnapshotUsers > 0)
+        --spectrumSnapshotUsers;
+    updateSnapshotTimer();
+}
+
+void ZeroEQAudioProcessor::updateSnapshotTimer()
+{
+    const bool needed = meterSnapshotUsers > 0 || spectrumSnapshotUsers > 0;
+    if (needed && ! snapshotTimer.isTimerRunning())
+        snapshotTimer.startTimerHz(60);
+    else if (! needed && snapshotTimer.isTimerRunning())
+        snapshotTimer.stopTimer();
+}
+
+void ZeroEQAudioProcessor::updateSnapshots()
+{
+    if (meterSnapshotUsers > 0)
+        updateMeterSnapshot();
+    if (spectrumSnapshotUsers > 0)
+        updateSpectrumSnapshot();
+}
+
+ZeroEQAudioProcessor::MeterSnapshot ZeroEQAudioProcessor::getMeterSnapshot() const noexcept
+{
+    MeterSnapshot s;
+    s.inPeakL = snapInPeakL.load(std::memory_order_acquire);
+    s.inPeakR = snapInPeakR.load(std::memory_order_acquire);
+    s.outPeakL = snapOutPeakL.load(std::memory_order_acquire);
+    s.outPeakR = snapOutPeakR.load(std::memory_order_acquire);
+    s.inRmsL = snapInRmsL.load(std::memory_order_acquire);
+    s.inRmsR = snapInRmsR.load(std::memory_order_acquire);
+    s.outRmsL = snapOutRmsL.load(std::memory_order_acquire);
+    s.outRmsR = snapOutRmsR.load(std::memory_order_acquire);
+    return s;
+}
+
+void ZeroEQAudioProcessor::updateMeterSnapshot()
+{
+    // ここが区間最大の唯一の読み手（以前は Editor の timerCallback が読んでいた。係数も同じ）。
+    //  30Hz の 0.93 を per-second 保持率換算すると 0.93^30 ≈ 0.113。
+    //  60Hz 同等にするには x^60 = 0.113 → x ≈ 0.965（約 20 dB/sec のリリース）。
+    //  processBlock が atomicMaxFloat で突き上げ、ここで毎フレーム係数を掛けて戻す。
+    constexpr float kPeakDecay = 0.965f;
+    constexpr float kRmsDecay  = 0.965f;
+
+    auto readAndDecayMax = [](std::atomic<float>& slot, float decay) noexcept
+    {
+        float cur = slot.load(std::memory_order_relaxed);
+        float next = cur * decay;
+        while (! slot.compare_exchange_weak(cur, next,
+                                             std::memory_order_acq_rel,
+                                             std::memory_order_relaxed))
+            next = cur * decay;
+        return cur;
+    };
+
+    snapInPeakL.store(readAndDecayMax(inPeakAccumL, kPeakDecay), std::memory_order_release);
+    snapInPeakR.store(readAndDecayMax(inPeakAccumR, kPeakDecay), std::memory_order_release);
+    snapOutPeakL.store(readAndDecayMax(outPeakAccumL, kPeakDecay), std::memory_order_release);
+    snapOutPeakR.store(readAndDecayMax(outPeakAccumR, kPeakDecay), std::memory_order_release);
+    snapInRmsL.store(readAndDecayMax(inRmsAccumL, kRmsDecay), std::memory_order_release);
+    snapInRmsR.store(readAndDecayMax(inRmsAccumR, kRmsDecay), std::memory_order_release);
+    snapOutRmsL.store(readAndDecayMax(outRmsAccumL, kRmsDecay), std::memory_order_release);
+    snapOutRmsR.store(readAndDecayMax(outRmsAccumR, kRmsDecay), std::memory_order_release);
+}
+
+void ZeroEQAudioProcessor::updateSpectrumSnapshot()
+{
+    // ここがアナライザの唯一の読み手。新しいフレームができた側だけ配列を書き換えて世代を進める
+    //  （Pre / Post は ANALYZER_MODE に応じて processBlock が積んだ側だけフレームができる）。
+    if (preAnalyzer.drainAndCompute(preSpectrum.data()))
+        ++preSpectrumGeneration;
+    if (postAnalyzer.drainAndCompute(postSpectrum.data()))
+        ++postSpectrumGeneration;
+}
+
+int ZeroEQAudioProcessor::getAnalyzerMode() const noexcept
+{
+    const auto* raw = parameters.getRawParameterValue(ze::id::ANALYZER_MODE.getParamID());
+    return raw != nullptr ? juce::jlimit(0, 3, static_cast<int>(raw->load() + 0.5f)) : 0;
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout ZeroEQAudioProcessor::createParameterLayout()
 {
@@ -286,7 +406,12 @@ juce::AudioProcessorEditor* ZeroEQAudioProcessor::createEditor()
 
 void ZeroEQAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    if (auto xml = parameters.copyState().createXml())
+    auto state = parameters.copyState();
+#if ZEROEQ_ENABLE_REMOTE
+    // スマホリモートのインスタンス ID と「利用者が OFF にした」を子ノード "Remote" に保存する
+    remote->saveTo(state);
+#endif
+    if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
 
@@ -295,8 +420,74 @@ void ZeroEQAudioProcessor::setStateInformation(const void* data, int sizeInBytes
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
     {
         if (xml->hasTagName(parameters.state.getType()))
-            parameters.replaceState(juce::ValueTree::fromXml(*xml));
+        {
+            auto state = juce::ValueTree::fromXml(*xml);
+#if ZEROEQ_ENABLE_REMOTE
+            remote->restoreFrom(state);
+#endif
+            // "Remote" はパラメータではないので APVTS の状態には入れない
+            state.removeChild(state.getChildWithName("Remote"), nullptr);
+            parameters.replaceState(state);
+        }
     }
+}
+
+void ZeroEQAudioProcessor::updateTrackProperties(const TrackProperties& properties)
+{
+#if ZEROEQ_ENABLE_REMOTE
+    // DAW のトラック名と色をスマホの一覧に出す
+    remote->setTrackProperties(properties);
+#else
+    juce::ignoreUnused(properties);
+#endif
+}
+
+ZeroEQAudioProcessor::RemoteInfo ZeroEQAudioProcessor::getRemoteInfo() const
+{
+    RemoteInfo info;
+#if ZEROEQ_ENABLE_REMOTE
+    const auto session = remote->info();
+    info.available = true;
+    info.enabled = session.enabled;
+    info.running = session.running;
+    info.connected = session.connected;
+    info.status = juce::String(session.status);
+#endif
+    return info;
+}
+
+void ZeroEQAudioProcessor::setRemoteEnabled(bool enabled)
+{
+#if ZEROEQ_ENABLE_REMOTE
+    remote->setUserEnabled(enabled);
+#else
+    juce::ignoreUnused(enabled);
+#endif
+}
+
+#if ZEROEQ_ENABLE_REMOTE
+juce::VST3ClientExtensions* ZeroEQAudioProcessor::getVST3ClientExtensions()
+{
+    return remote->vst3ClientExtensions();
+}
+#endif
+
+bool ZeroEQAudioProcessor::consumeRemoteIdentifyRequest()
+{
+#if ZEROEQ_ENABLE_REMOTE
+    return remote->consumeIdentifyRequest();
+#else
+    return false;
+#endif
+}
+
+bool ZeroEQAudioProcessor::isRemoteHubRunning() const
+{
+#if ZEROEQ_ENABLE_REMOTE
+    return jmremote::JuceRemoteSession::isHubRunning();
+#else
+    return false;
+#endif
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

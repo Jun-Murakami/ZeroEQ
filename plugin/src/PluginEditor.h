@@ -31,6 +31,15 @@ public:
 private:
     void timerCallback() override;
 
+    // スマホリモート（JmRemote）: Remote ボタンの表示と、スマホの Identify による枠の点滅。
+    void updateRemoteUi();
+    static juce::var remoteInfoToVar(const ZeroEQAudioProcessor::RemoteInfo& info);
+    int remoteStatusTick { 0 };
+    // WebUI が Remote の状態を一度でも問い合わせたら true（それまでは Identify の点滅を取っておく。
+    //  Identify で DAW がこの画面を開いた直後は、まだページの読み込み中で合図が届かないため）
+    bool remoteUiReady { false };
+    ZeroEQAudioProcessor::RemoteInfo lastRemoteInfo;
+
     using Resource = juce::WebBrowserComponent::Resource;
     std::optional<Resource> getResource(const juce::String& url) const;
 
@@ -141,9 +150,9 @@ private:
     int    designTargetW { 760 };
     int    designTargetH { 540 };
 
-    // アナライザ描画用 scratch（UI スレッドのみ使用）
-    std::array<float, ze::dsp::Analyzer::kNumDisplayBins> preSpectrumScratch{};
-    std::array<float, ze::dsp::Analyzer::kNumDisplayBins> postSpectrumScratch{};
+    // 最後に WebUI へ送ったスペクトラムの世代（Processor の共有スナップショット。UI スレッドのみ使用）
+    juce::uint32 lastPreSpectrumGeneration { 0 };
+    juce::uint32 lastPostSpectrumGeneration { 0 };
 
 #if defined(JUCE_WINDOWS)
     double lastHwndScaleFactor { 0.0 };

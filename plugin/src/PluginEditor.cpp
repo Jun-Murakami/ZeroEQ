@@ -324,6 +324,25 @@ ZeroEQAudioProcessorEditor::ZeroEQAudioProcessorEditor(ZeroEQAudioProcessor& p)
                           }
                           completion(juce::var{ false });
                       })
+                  // スマホリモート（JmRemote）
+                  // - 引数: "status"（既定） / "toggle" / "set", <bool> / "check_hub"（hubRunning も返す。Remote ボタンを押したとき）
+                  // - 戻り値: { available, enabled, running, connected, status }。変化は "remoteStatus" イベントでも届く
+                  .withNativeFunction(
+                      juce::Identifier{"remote_action"},
+                      [this](const juce::Array<juce::var>& args,
+                             juce::WebBrowserComponent::NativeFunctionCompletion completion)
+                      {
+                          remoteUiReady = true;
+                          const juce::String action = (args.size() >= 1) ? args[0].toString() : juce::String{"status"};
+                          if (action == "toggle")
+                              audioProcessor.setRemoteEnabled(!audioProcessor.getRemoteInfo().enabled);
+                          else if (action == "set" && args.size() >= 2)
+                              audioProcessor.setRemoteEnabled(static_cast<bool>(args[1]));
+                          auto result = remoteInfoToVar(audioProcessor.getRemoteInfo());
+                          if (action == "check_hub")
+                              result.getDynamicObject()->setProperty("hubRunning", audioProcessor.isRemoteHubRunning());
+                          completion(result);
+                      })
                   .withNativeFunction(
                       juce::Identifier{"open_url"},
                       [](const juce::Array<juce::var>& args,
@@ -397,6 +416,14 @@ ZeroEQAudioProcessorEditor::ZeroEQAudioProcessorEditor(ZeroEQAudioProcessor& p)
             safeSelf->setSize(restoreW, restoreH);
     });
 
+    // メーターとスペクトラムは Processor の共有スナップショットから読む
+    //  （スマホリモートと減衰を二重に進めたり、アナライザのフレームを取り合ったりしない）。
+    //  開く前に drain されたフレームは送らず、次の新しいフレームから送る（以前と同じ）。
+    audioProcessor.acquireMeterSnapshot();
+    audioProcessor.acquireSpectrumSnapshot();
+    lastPreSpectrumGeneration  = audioProcessor.getPreSpectrumGeneration();
+    lastPostSpectrumGeneration = audioProcessor.getPostSpectrumGeneration();
+
     // 60Hz。メーター / スペクトラム / DPI ポーリングの駆動源。
     // ディスプレイ vsync と合い、スペクトラム描画が 30Hz より滑らかに見える。
     startTimerHz(60);
@@ -406,6 +433,8 @@ ZeroEQAudioProcessorEditor::~ZeroEQAudioProcessorEditor()
 {
     isShuttingDown.store(true, std::memory_order_release);
     stopTimer();
+    audioProcessor.releaseSpectrumSnapshot();
+    audioProcessor.releaseMeterSnapshot();
 
 #if JUCE_LINUX || JUCE_BSD
     // 保留中のリサイズ ack completion は呼ばずに破棄（破棄中の WebView へのコールバックを避ける）。
@@ -686,32 +715,23 @@ void ZeroEQAudioProcessorEditor::timerCallback()
     pollAndMaybeNotifyDpiChange();
    #endif
 
-    // ---- メーター減衰係数（60Hz タイマで約 20 dB/sec のリリース）----
-    //  30Hz の 0.93 を per-second 保持率換算すると 0.93^30 ≈ 0.113。
-    //  60Hz 同等にするには x^60 = 0.113 → x ≈ 0.965。
-    constexpr float kPeakDecay = 0.965f;
-    constexpr float kRmsDecay  = 0.965f;
+    updateRemoteUi();
 
-    auto readAndDecayMax = [](std::atomic<float>& slot, float decay) noexcept
-    {
-        float cur = slot.load(std::memory_order_relaxed);
-        float next = cur * decay;
-        while (! slot.compare_exchange_weak(cur, next,
-                                             std::memory_order_acq_rel,
-                                             std::memory_order_relaxed))
-            next = cur * decay;
-        return cur;
-    };
+    // ---- メーター ----
+    //  値は Processor の共有スナップショット（60Hz で区間最大を読んで約 20 dB/sec で減衰させた値。
+    //  読み手が Editor とスマホリモートの 2 つになっても減衰の速さは変わらない）。
+    //  Momentary は内部で 400ms スライディング窓の積算を持つため decay 不要。
+    const auto snapshot = audioProcessor.getMeterSnapshot();
 
-    const float inPeakL  = readAndDecayMax(audioProcessor.inPeakAccumL,  kPeakDecay);
-    const float inPeakR  = readAndDecayMax(audioProcessor.inPeakAccumR,  kPeakDecay);
-    const float outPeakL = readAndDecayMax(audioProcessor.outPeakAccumL, kPeakDecay);
-    const float outPeakR = readAndDecayMax(audioProcessor.outPeakAccumR, kPeakDecay);
+    const float inPeakL  = snapshot.inPeakL;
+    const float inPeakR  = snapshot.inPeakR;
+    const float outPeakL = snapshot.outPeakL;
+    const float outPeakR = snapshot.outPeakR;
 
-    const float inRmsL  = readAndDecayMax(audioProcessor.inRmsAccumL,  kRmsDecay);
-    const float inRmsR  = readAndDecayMax(audioProcessor.inRmsAccumR,  kRmsDecay);
-    const float outRmsL = readAndDecayMax(audioProcessor.outRmsAccumL, kRmsDecay);
-    const float outRmsR = readAndDecayMax(audioProcessor.outRmsAccumR, kRmsDecay);
+    const float inRmsL  = snapshot.inRmsL;
+    const float inRmsR  = snapshot.inRmsR;
+    const float outRmsL = snapshot.outRmsL;
+    const float outRmsR = snapshot.outRmsR;
 
     if (nowMs - lastMeterEmitMs >= kMeterEmitIntervalMs)
     {
@@ -740,28 +760,31 @@ void ZeroEQAudioProcessorEditor::timerCallback()
     }
 
     // ---- Spectrum（Pre / Post）----
-    //  Analyzer::drainAndCompute が新フレームを生成した時だけ emit する。
-    //  UI 側は受信した配列を log-freq ビン（kNumDisplayBins 個）として描画すれば良い。
+    //  Processor の共有スナップショット（60Hz で drainAndCompute した結果）に新フレームが来た側だけ emit する。
+    //  Pre / Post はそれぞれ ANALYZER_MODE に応じて processBlock が積んだ側だけ世代が進む（以前の
+    //  drainAndCompute の戻り値と同じ選び方）。UI 側は受信した配列を log-freq ビン（kNumDisplayBins 個）
+    //  として描画すれば良い。
     if (nowMs - lastSpectrumEmitMs < kSpectrumEmitIntervalMs)
         return;
 
-    if (auto* param = audioProcessor.getState().getParameter(ze::id::ANALYZER_MODE.getParamID()))
-    {
-        if (param->getValue() <= 0.0f)
-            return;
-    }
+    if (audioProcessor.getAnalyzerMode() == 0)
+        return;
 
     lastSpectrumEmitMs = nowMs;
 
-    const bool havePre  = audioProcessor.preAnalyzer .drainAndCompute(preSpectrumScratch .data());
-    const bool havePost = audioProcessor.postAnalyzer.drainAndCompute(postSpectrumScratch.data());
+    const auto preGeneration  = audioProcessor.getPreSpectrumGeneration();
+    const auto postGeneration = audioProcessor.getPostSpectrumGeneration();
+    const bool havePre  = preGeneration  != lastPreSpectrumGeneration;
+    const bool havePost = postGeneration != lastPostSpectrumGeneration;
+    lastPreSpectrumGeneration  = preGeneration;
+    lastPostSpectrumGeneration = postGeneration;
 
     if (havePre || havePost)
     {
         juce::DynamicObject::Ptr spec{ new juce::DynamicObject{} };
         spec->setProperty("numBins", ze::dsp::Analyzer::kNumDisplayBins);
 
-        auto toArray = [](const std::array<float, ze::dsp::Analyzer::kNumDisplayBins>& src)
+        auto toArray = [](const ZeroEQAudioProcessor::SpectrumFrame& src)
         {
             juce::Array<juce::var> out;
             out.ensureStorageAllocated(static_cast<int>(src.size()));
@@ -770,9 +793,39 @@ void ZeroEQAudioProcessorEditor::timerCallback()
             return out;
         };
 
-        if (havePre)  spec->setProperty("pre",  toArray(preSpectrumScratch));
-        if (havePost) spec->setProperty("post", toArray(postSpectrumScratch));
+        if (havePre)  spec->setProperty("pre",  toArray(audioProcessor.getPreSpectrum()));
+        if (havePost) spec->setProperty("post", toArray(audioProcessor.getPostSpectrum()));
 
         webView.emitEventIfBrowserIsVisible("spectrumUpdate", spec.get());
+    }
+}
+
+juce::var ZeroEQAudioProcessorEditor::remoteInfoToVar(const ZeroEQAudioProcessor::RemoteInfo& info)
+{
+    juce::DynamicObject::Ptr obj { new juce::DynamicObject{} };
+    obj->setProperty("available", info.available);
+    obj->setProperty("enabled", info.enabled);
+    obj->setProperty("running", info.running);
+    obj->setProperty("connected", info.connected);
+    obj->setProperty("status", info.status);
+    return juce::var(obj.get());
+}
+
+void ZeroEQAudioProcessorEditor::updateRemoteUi()
+{
+    // スマホの "Identify": プラグイン枠を点滅させて、どのインスタンスか見分けられるようにする
+    if (remoteUiReady && audioProcessor.consumeRemoteIdentifyRequest())
+        webView.emitEventIfBrowserIsVisible("remoteIdentify", juce::var{ true });
+
+    // 接続状態は変化したときだけ WebUI へ送る（timerCallback は 60Hz なので約 4Hz で確認）
+    if (++remoteStatusTick < 15)
+        return;
+    remoteStatusTick = 0;
+    const auto info = audioProcessor.getRemoteInfo();
+    if (info.available && (info.enabled != lastRemoteInfo.enabled || info.running != lastRemoteInfo.running
+                           || info.connected != lastRemoteInfo.connected || info.status != lastRemoteInfo.status))
+    {
+        lastRemoteInfo = info;
+        webView.emitEventIfBrowserIsVisible("remoteStatus", remoteInfoToVar(info));
     }
 }

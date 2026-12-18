@@ -14,6 +14,8 @@ import { GlobalDialog } from './components/GlobalDialog';
 import LicenseDialog from './components/LicenseDialog';
 import { WebTransportBar } from './components/WebTransportBar';
 import { WebDemoMenu, MENU_WIDE_QUERY, MENU_DRAWER_WIDTH } from './components/WebDemoMenu';
+import { RemoteButton } from './components/RemoteButton';
+import { useRemote } from './hooks/useRemote';
 import { ParameterFader } from './components/ParameterFader';
 import { OutputMeterWidget } from './components/OutputMeterWidget';
 import { SpectrumEditor } from './components/eq/SpectrumEditor';
@@ -46,6 +48,8 @@ const EQ_DB_RANGE_VALUES = [3, 6, 12, 24, 32] as const;
 const EQ_DB_RANGE_DEFAULT_IDX = 2; // ±12
 
 function App() {
+  // スマホリモート（JmRemote）の Remote ボタンと、スマホの Identify による枠の点滅
+  const remote = useRemote(IS_WEB_MODE);
   useHostShortcutForwarding();
   useGlobalZoomGuard();
 
@@ -280,6 +284,10 @@ function App() {
               p: 2,
               pt: 0,
               overflow: 'hidden',
+              // スマホの Identify: どのインスタンスか分かるよう枠を点滅させる
+              ...(remote.identifyFlash
+                ? { outline: '3px solid', outlineColor: 'secondary.main', outlineOffset: -3 }
+                : {}),
             }
         }
       >
@@ -334,6 +342,10 @@ function App() {
             >
               ZeroEQ
             </Typography>
+            {/* スマホリモート（JmRemote）。クレジットの左に置く */}
+            <Box sx={{ mr: 1, display: 'flex' }}>
+              <RemoteButton info={remote.info} onToggle={() => void remote.toggle()} />
+            </Box>
             <Typography
               variant='caption'
               color='text.secondary'

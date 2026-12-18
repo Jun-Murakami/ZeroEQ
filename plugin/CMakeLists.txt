@@ -227,6 +227,15 @@ target_link_libraries(ZeroEQ PRIVATE
     $<$<NOT:$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>>:WebViewFiles>
 )
 
+# スマホリモート（JmRemote）の製品結線層
+if(ZEROEQ_ENABLE_REMOTE)
+    target_sources(ZeroEQ PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/remote/ZeroEQRemote.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/remote/ZeroEQRemote.h)
+    target_link_libraries(ZeroEQ PRIVATE jmremote::juce_adapter)
+    target_compile_definitions(ZeroEQ PRIVATE ZEROEQ_ENABLE_REMOTE=1)
+endif()
+
 # Windows 固有設定
 if(WIN32)
     target_compile_definitions(ZeroEQ PRIVATE
