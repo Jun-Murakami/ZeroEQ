@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Jun Murakami
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Box } from '@mui/material';
 import { juceBridge } from '../bridge/juce';
-import { LevelMeterBar } from './VUMeter';
+import { paintLevelBar } from './levelMeterPaint';
 import type { MeterUpdateData } from '../types';
 
 // ============================================================================
@@ -20,28 +20,60 @@ interface Props {
 // dB → canvas Y。ZeroComp LevelMeterBar と同じ -30..0 線形マップ。
 const MIN_DB = -30;
 
+const BAR_W = 20;
+/** これ未満の変化では描き直さない（dB）。 */
+const REDRAW_DB = 0.05;
+
 export function OutputMeterWidget({ height }: Props) {
-  const [outPeakL, setOutPeakL] = useState(-60);
-  const [outPeakR, setOutPeakR] = useState(-60);
-  const pendingPeaksRef = useRef<{ left: number; right: number } | null>(null);
+  // メーター値は React の state にしない: meterUpdate（30 Hz）ごとに再レンダせず、
+  // rAF で 2 本のバーのキャンバスへ直接描く（値が変わったバーだけ）。
+  const leftRef = useRef<HTMLCanvasElement | null>(null);
+  const rightRef = useRef<HTMLCanvasElement | null>(null);
+  const levelsRef = useRef({ left: -60, right: -60 });
+  const drawnRef = useRef({ left: Number.NaN, right: Number.NaN });
+  const heightRef = useRef(height);
+  const pendingRef = useRef(false);
   const meterRafRef = useRef<number | null>(null);
+
+  const paint = (force: boolean) => {
+    const h = heightRef.current;
+    const { left, right } = levelsRef.current;
+    const drawn = drawnRef.current;
+    if (leftRef.current && (force || !(Math.abs(left - drawn.left) < REDRAW_DB))) {
+      paintLevelBar(leftRef.current, BAR_W, h, left);
+      drawn.left = left;
+    }
+    if (rightRef.current && (force || !(Math.abs(right - drawn.right) < REDRAW_DB))) {
+      paintLevelBar(rightRef.current, BAR_W, h, right);
+      drawn.right = right;
+    }
+  };
+  const paintRef = useRef(paint);
+  useLayoutEffect(() => {
+    paintRef.current = paint;
+  });
+
+  // 高さが変わったら描き直す。
+  useLayoutEffect(() => {
+    heightRef.current = height;
+    paintRef.current(true);
+  }, [height]);
 
   useEffect(() => {
     const flushMeter = () => {
       meterRafRef.current = null;
-      const next = pendingPeaksRef.current;
-      pendingPeaksRef.current = null;
-      if (!next) return;
-      setOutPeakL(next.left);
-      setOutPeakR(next.right);
+      if (!pendingRef.current) return;
+      pendingRef.current = false;
+      paintRef.current(false);
     };
 
     const id = juceBridge.addEventListener('meterUpdate', (d: unknown) => {
       const m = d as MeterUpdateData;
-      pendingPeaksRef.current = {
+      levelsRef.current = {
         left: m.output?.peakLeft ?? -60,
         right: m.output?.peakRight ?? -60,
       };
+      pendingRef.current = true;
       if (meterRafRef.current === null)
         meterRafRef.current = requestAnimationFrame(flushMeter);
     });
@@ -50,7 +82,7 @@ export function OutputMeterWidget({ height }: Props) {
       if (meterRafRef.current !== null)
         cancelAnimationFrame(meterRafRef.current);
       meterRafRef.current = null;
-      pendingPeaksRef.current = null;
+      pendingRef.current = false;
     };
   }, []);
 
@@ -85,8 +117,8 @@ export function OutputMeterWidget({ height }: Props) {
 
   return (
     <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-start', gap: 0.5, minHeight: 0 }}>
-      <LevelMeterBar level={outPeakL} width={20} height={height} showLabel={false} />
-      <LevelMeterBar level={outPeakR} width={20} height={height} showLabel={false} />
+      <canvas ref={leftRef} style={{ borderRadius: 2, border: '1px solid #333', width: BAR_W, height }} />
+      <canvas ref={rightRef} style={{ borderRadius: 2, border: '1px solid #333', width: BAR_W, height }} />
       <canvas ref={scaleRef} style={{ display: 'block' }} />
     </Box>
   );

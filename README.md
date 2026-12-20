@@ -261,13 +261,14 @@ ZeroEQ/
 │  │  ├─ App.tsx                  # Layout, grid/card switching, dev-mode gating
 │  │  ├─ components/
 │  │  │  ├─ eq/
-│  │  │  │  ├─ SpectrumEditor.tsx # Canvas: spectrum + EQ curve + draggable band nodes + tooltip
+│  │  │  │  ├─ SpectrumEditor.tsx # Canvas layers (grid / spectrum / EQ curve + draggable band nodes) + tooltip; each redrawn only when it changes
 │  │  │  │  ├─ BandControlColumn.tsx # Per-band UI column (switch, 3 knobs, inputs, slope select)
 │  │  │  │  ├─ InteractiveKnob.tsx # Drag / wheel / reset with modifier-key fine-adjust
 │  │  │  │  ├─ InlineNumberInput.tsx # Editable numeric field with unit suffix
 │  │  │  │  ├─ eqCurve.ts         # TS mirror of the biquad math (for curve drawing)
 │  │  │  │  └─ BandDefs.ts        # Per-slot defaults + Butterworth Q tables
-│  │  │  ├─ OutputMeterWidget.tsx # OUT L/R meters (internal meterUpdate subscription)
+│  │  │  ├─ OutputMeterWidget.tsx # OUT L/R meters (internal meterUpdate subscription, drawn without React state)
+│  │  │  ├─ levelMeterPaint.ts    # One level meter bar + its dB mapping (shared by the meters)
 │  │  │  ├─ ParameterFader.tsx    # Vertical OUTPUT fader
 │  │  │  ├─ WebTransportBar.tsx   # Web-demo only: play/pause/seek/loop/file upload
 │  │  │  ├─ WebDemoMenu.tsx       # Web-demo only: hamburger drawer (plugin downloads / sources)
