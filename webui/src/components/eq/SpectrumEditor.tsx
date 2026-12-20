@@ -570,10 +570,13 @@ export function SpectrumEditor({ width, height, sampleRate = SAMPLE_RATE_DEFAULT
   //  キャンバス上の hover とは独立で、両方が立つこともある。描画では highlight 扱いに統一する。
   const knobHoveredIdx = useHoveredBandFromKnob();
 
-  // 最新値を保持する ref（mount-once useEffect 内のイベントハンドラから参照するため）。
+  // 最新値を保持する ref（mount-once useEffect 内のイベントハンドラと、下の eq 層の描画から参照）。
   //  ref 書き込みは render 中ではなく effect で行う（concurrent 安全）。
+  //  useLayoutEffect にするのは、下の eq 層の描画（useLayoutEffect）より先に新しい値を入れるため。
+  //  useEffect だと描画の後に更新されるので、グラフが常に 1 つ前の状態を描いていた
+  //  （プラグイン画面で ON / OFF を切り替えてもノードが変わらず、次の変更で前の分が反映される）。
   const bandsRef = useRef(bands);
-  useEffect(() => {
+  useLayoutEffect(() => {
     bandsRef.current = bands;
   }, [bands]);
 
@@ -610,7 +613,7 @@ export function SpectrumEditor({ width, height, sampleRate = SAMPLE_RATE_DEFAULT
     const current = bandsRef.current;
     updateCurves(cache, current);
     drawEq(ctx, width, height, eqDbMax, current, cache, activeIdx, hoveredIdx, knobHoveredIdx);
-    // bandsRef は bands と同じ値（bandSig）を指す。
+    // bandsRef は上の layout effect で、このレンダの bands（bandSig）に更新済み。
   }, [bandSig, width, height, eqDbMax, sampleRate, activeIdx, hoveredIdx, knobHoveredIdx]);
 
   // ---- ポインタ / ホイールのインタラクション ----
