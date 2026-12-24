@@ -11,6 +11,7 @@
  #define ZEROEQ_VERSION_STRING "0.0.0-dev"
 #endif
 #include "KeyEventForwarder.h"
+#include "util/DiagnosticLog.h"
 
 #include <unordered_map>
 #include <cmath>
@@ -404,7 +405,12 @@ ZeroEQAudioProcessorEditor::ZeroEQAudioProcessorEditor(ZeroEQAudioProcessor& p)
     if (useLocalDevServer)
         webView.goToURL(LOCAL_DEV_SERVER_ADDRESS);
     else
+    {
+        startupMonitor = std::make_unique<wvdiag::WebViewStartupMonitor>(
+            *this, webView, ZEROEQ_PRODUCT_NAME, ZEROEQ_VERSION_STRING,
+            wvdiag::DiagnosticLog::getLogDirectory(), &wvdiag::DiagnosticLog::log);
         webView.goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
+    }
 
     // 一部ホスト（Pro Tools AAX, Cubase など）はコンストラクタ中の setSize を無視したり、
     //  独自保存サイズで最初の resized() を呼ぶため、次のメッセージループで復元サイズへ強制復帰させる。
@@ -589,6 +595,9 @@ ZeroEQAudioProcessorEditor::getResource(const juce::String& url) const
     juce::ignoreUnused(url);
     return std::nullopt;
    #else
+    if (startupMonitor != nullptr)
+        startupMonitor->pageRequested(url);
+
     #if __has_include(<WebViewFiles.h>)
     const auto cleaned = url.startsWith("/") ? url.substring(1) : url;
     const auto resourcePath = cleaned.isEmpty() ? juce::String("index.html") : cleaned;
@@ -613,6 +622,9 @@ void ZeroEQAudioProcessorEditor::handleSystemAction(const juce::Array<juce::var>
         const auto action = args[0].toString();
         if (action == "ready")
         {
+            if (startupMonitor != nullptr)
+                startupMonitor->frontendReady();
+
             juce::DynamicObject::Ptr init{ new juce::DynamicObject{} };
             init->setProperty("pluginName", "ZeroEQ");
             init->setProperty("version", ZEROEQ_VERSION_STRING);
