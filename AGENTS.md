@@ -13,7 +13,7 @@
 
 - `plugin/src/` — JUCE プラグイン本体（C++）
   - `PluginProcessor.*`, `PluginEditor.*`, `ParameterIDs.h`
-  - `dsp/Equalizer.*` — 8 バンド × 2ch の `juce::dsp::IIR::Filter` をカスケード
+  - `dsp/Equalizer.*` — 8 バンド × 2ch の biquad（double）をカスケード
   - `dsp/Analyzer.*` — Pre / Post 独立の FFT アナライザ（Hann 2048 / log-freq 256 bin）
   - `dsp/MomentaryProcessor.*` — ITU-R BS.1770-4 Momentary LKFS（I/O 両方）
   - `KeyEventForwarder.*` — WebView → DAW ホストのキーイベント転送
@@ -25,7 +25,7 @@
 
 ## 作業するうえでの原則
 
-1. オーディオスレッド上では確保 / ロック / I/O を行わない（IIR 係数差し替えで僅かに alloc が生じるのは UI 操作頻度で許容）
+1. オーディオスレッド上では確保 / ロック / I/O を行わない（IIR 係数の差し替えも alloc なし）
 2. パラメータは APVTS に集約、UI との双方向同期は `WebSliderRelay` / `WebToggleButtonRelay` / `WebComboBoxRelay` + `Web*ParameterAttachment` で行う
 3. 高頻度データ（メーター / スペクトラム）は `std::atomic<float>` or lock-free ring で audio → UI に渡し、UI タイマーで 30Hz 送出
 4. TypeScript は `any` 禁止。購読系は `useSyncExternalStore`、JUCE の `valueChangedEvent` からの呼び出しは **Latest Ref Pattern** を使う

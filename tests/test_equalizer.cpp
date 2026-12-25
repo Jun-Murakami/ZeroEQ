@@ -50,7 +50,7 @@ TEST_CASE("A new instance does not change the sound", "[eq]")
 {
     const auto processor = makeProcessor();
     const auto input = noise(-6.0, 48000);
-    CHECK(maxDifference(prepareAndRender(*processor, input, 48000.0), input) < 1.0e-6);
+    CHECK(identical(prepareAndRender(*processor, input, 48000.0), input));
 }
 
 TEST_CASE("Bell: the set gain at the centre, nothing far away", "[eq]")
@@ -67,6 +67,60 @@ TEST_CASE("Bell: the set gain at the centre, nothing far away", "[eq]")
                     CHECK_THAT(responseDb(ir, 0, sampleRate, hz * 100.0 < sampleRate / 2.5 ? hz * 100.0 : hz / 100.0),
                                WithinAbs(0.0, 0.1));
                 }
+}
+
+// 低い周波数ほど、またサンプルレートが高いほど、係数と状態の桁数が効く。float のフィルタでは
+//  192 kHz・20 Hz の +6 dB が +6.3 dB になり、-50 dBFS 前後のノイズも混ざっていた。
+TEST_CASE("Low bands are exact at every sample rate", "[eq]")
+{
+    for (const double sampleRate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (const float hz : { 20.0f, 30.0f, 100.0f })
+            for (const float gainDb : { -12.0f, 0.1f, 6.0f })
+            {
+                INFO(sampleRate << " Hz: bell " << hz << " Hz, " << gainDb << " dB");
+                const auto ir = responseTo({ { 4, Bell, hz, gainDb, 1.0f } }, sampleRate);
+                CHECK_THAT(responseDb(ir, 0, sampleRate, hz), WithinAbs(gainDb, 0.002));
+            }
+}
+
+// 音が鳴っている間も、止まったあとの余韻も、手本と同じになること。juce::dsp::IIR::Filter はブロックの終わりに
+//  1e-8 未満の状態を 0 にするので、2 つの状態の片方だけが消えると余韻に揺れが混ざる。
+TEST_CASE("A band adds no noise of its own", "[eq]")
+{
+    for (const double sampleRate : { 48000.0, 96000.0, 192000.0 })
+        for (const double hz : { 20.0, 100.0 })
+        {
+            auto input = noise(-6.0, static_cast<int>(sampleRate) * 2);
+            input.clear(static_cast<int>(sampleRate), static_cast<int>(sampleRate));
+            const auto processor = makeProcessor();
+            for (int i = 0; i < ze::id::kNumBands; ++i)
+                setParameter(*processor, ze::id::bandOnID(i), 0.0f);
+            setBand(*processor, { 4, Bell, static_cast<float>(hz), 6.0f, 1.0f });
+
+            // 同じフィルタ（RBJ の Bell、Q = 1）を直接形 I・double で計算した手本
+            const double a = std::pow(10.0, 6.0 / 40.0);
+            const double w = juce::MathConstants<double>::twoPi * getParameter(*processor, ze::id::bandFreqID(4)) / sampleRate;
+            const double alpha = std::sin(w) / 2.0, a0 = 1.0 + alpha / a, c = -2.0 * std::cos(w) / a0;
+            const double b0 = (1.0 + alpha * a) / a0, b2 = (1.0 - alpha * a) / a0, a2 = (1.0 - alpha / a) / a0;
+            Buffer expected(input);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+                for (int i = 0; i < expected.getNumSamples(); ++i)
+                {
+                    const double x = input.getSample(ch, i);
+                    const double y = b0 * x + c * x1 + b2 * x2 - c * y1 - a2 * y2;
+                    x2 = x1;
+                    x1 = x;
+                    y2 = y1;
+                    y1 = y;
+                    expected.setSample(ch, i, static_cast<float>(y));
+                }
+            }
+
+            INFO(sampleRate << " Hz: bell " << hz << " Hz");
+            CHECK(gainToDb(maxDifference(prepareAndRender(*processor, input, sampleRate), expected)) < -130.0);
+        }
 }
 
 TEST_CASE("Shelves: full gain on their side, half at the corner, nothing on the other", "[eq]")
@@ -158,6 +212,22 @@ TEST_CASE("Output gain scales the output", "[eq]")
         const auto output = prepareAndRender(*processor, sine(48000.0, 1000.0, -30.0, 48000), 48000.0);
         CHECK_THAT(toneDb(output, 0, 48000.0, 1000.0, 24000, 24000), WithinAbs(-30.0 + gainDb, 0.05));
     }
+}
+
+// ホストが prepareToPlay で伝えた長さより長いブロックを渡しても、分けて渡したときと同じ音になること
+TEST_CASE("A block longer than announced gives the same result", "[eq]")
+{
+    const auto input = noise(-12.0, 4096);
+    const auto run = [&](int blockSize)
+    {
+        const auto processor = makeProcessor();
+        setBand(*processor, { 4, Bell, 100.0f, 6.0f, 1.0f });
+        setBand(*processor, { 5, HighPass, 50.0f, 0.0f, 1.0f, 5 });
+        processor->prepareToPlay(48000.0, 512);
+        return render(*processor, input, blockSize);
+    };
+    CHECK(identical(run(4096), run(512)));
+    CHECK(identical(run(1000), run(512)));
 }
 
 // 再生中に動かしたパラメータが、次のブロックから効くこと

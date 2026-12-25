@@ -3,7 +3,7 @@
 // ZeroEQ Equalizer の JUCE 非依存版。
 //  plugin/src/dsp/Equalizer.{h,cpp} を純 C++ に移植。ビヘイビアは同一（11 バンド、
 //  HP/LP の Butterworth Q 分解、全バンド OFF 時のビット同一パス含む）。
-//  biquad は Transposed Direct Form II を使用。RBJ クックブック係数は
+//  biquad は Transposed Direct Form II。プラグインと同じく係数も状態も double で持つ。RBJ クックブック係数は
 //  webui/src/components/eq/eqCurve.ts と揃えてある。
 #pragma once
 
@@ -75,29 +75,21 @@ public:
         for (int b = 0; b < kNumBands; ++b) if (active_[b].on) { anyOn = true; break; }
         if (! anyOn) return;
 
-        for (int b = 0; b < kNumBands; ++b)
+        // 全バンドを double のまま通し、float へ戻すのは最後の 1 回だけにする
+        constexpr int kChunk = 128;
+        double wide[kChunk];
+        for (int start = 0; start < numSamples; start += kChunk)
         {
-            if (! active_[b].on) continue;
-            const int stages = activeStageCount_[b];
-            for (int s = 0; s < stages; ++s)
+            const int length = numSamples - start < kChunk ? numSamples - start : kChunk;
+            for (int ch = 0; ch < kMaxChannels; ++ch)
             {
-                auto& co = coeffs_[b][s];
-                auto& stL = state_[b][s][0];
-                auto& stR = state_[b][s][1];
-                for (int i = 0; i < numSamples; ++i)
-                {
-                    const float xl = L[i];
-                    const float yl = co.b0 * xl + stL.z1;
-                    stL.z1 = co.b1 * xl - co.a1 * yl + stL.z2;
-                    stL.z2 = co.b2 * xl - co.a2 * yl;
-                    L[i] = yl;
-
-                    const float xr = R[i];
-                    const float yr = co.b0 * xr + stR.z1;
-                    stR.z1 = co.b1 * xr - co.a1 * yr + stR.z2;
-                    stR.z2 = co.b2 * xr - co.a2 * yr;
-                    R[i] = yr;
-                }
+                float* const data = (ch == 0 ? L : R) + start;
+                for (int i = 0; i < length; ++i) wide[i] = data[i];
+                for (int b = 0; b < kNumBands; ++b)
+                    if (active_[b].on)
+                        for (int s = 0; s < activeStageCount_[b]; ++s)
+                            processStage(coeffs_[b][s], state_[b][s][ch], wide, length);
+                for (int i = 0; i < length; ++i) data[i] = static_cast<float>(wide[i]);
             }
         }
     }
@@ -106,10 +98,25 @@ private:
     struct Coeffs
     {
         // normalised: a0=1 になるよう a/b を前もって a0 で割っておく
-        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
-        float a1 = 0.0f, a2 = 0.0f;
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0;
+        double a1 = 0.0, a2 = 0.0;
     };
-    struct State { float z1 = 0.0f, z2 = 0.0f; };
+    struct State { double z1 = 0.0, z2 = 0.0; };
+
+    static void processStage(const Coeffs& co, State& st, double* data, int numSamples) noexcept
+    {
+        double z1 = st.z1, z2 = st.z2;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const double x = data[i];
+            const double y = co.b0 * x + z1;
+            z1 = co.b1 * x - co.a1 * y + z2;
+            z2 = co.b2 * x - co.a2 * y;
+            data[i] = y;
+        }
+        st.z1 = z1;
+        st.z2 = z2;
+    }
 
     // ---- RBJ biquad 生成（a0 正規化済みを返す） ----
     static Coeffs makePeak(double sr, double f, double Q, double A)
@@ -120,11 +127,11 @@ private:
         const double alpha = sinw / (2.0 * Q);
         const double a0 = 1.0 + alpha / A;
         Coeffs c;
-        c.b0 = static_cast<float>((1.0 + alpha * A) / a0);
-        c.b1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.b2 = static_cast<float>((1.0 - alpha * A) / a0);
-        c.a1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.a2 = static_cast<float>((1.0 - alpha / A) / a0);
+        c.b0 = (1.0 + alpha * A) / a0;
+        c.b1 = (-2.0 * cosw) / a0;
+        c.b2 = (1.0 - alpha * A) / a0;
+        c.a1 = (-2.0 * cosw) / a0;
+        c.a2 = (1.0 - alpha / A) / a0;
         return c;
     }
     static Coeffs makeLowShelf(double sr, double f, double Q, double A)
@@ -136,11 +143,11 @@ private:
         const double sqrtA2alpha = 2.0 * std::sqrt(A) * alpha;
         const double a0 = (A + 1.0) + (A - 1.0) * cosw + sqrtA2alpha;
         Coeffs c;
-        c.b0 = static_cast<float>((A * ((A + 1.0) - (A - 1.0) * cosw + sqrtA2alpha)) / a0);
-        c.b1 = static_cast<float>((2.0 * A * ((A - 1.0) - (A + 1.0) * cosw)) / a0);
-        c.b2 = static_cast<float>((A * ((A + 1.0) - (A - 1.0) * cosw - sqrtA2alpha)) / a0);
-        c.a1 = static_cast<float>((-2.0 * ((A - 1.0) + (A + 1.0) * cosw)) / a0);
-        c.a2 = static_cast<float>(((A + 1.0) + (A - 1.0) * cosw - sqrtA2alpha) / a0);
+        c.b0 = (A * ((A + 1.0) - (A - 1.0) * cosw + sqrtA2alpha)) / a0;
+        c.b1 = (2.0 * A * ((A - 1.0) - (A + 1.0) * cosw)) / a0;
+        c.b2 = (A * ((A + 1.0) - (A - 1.0) * cosw - sqrtA2alpha)) / a0;
+        c.a1 = (-2.0 * ((A - 1.0) + (A + 1.0) * cosw)) / a0;
+        c.a2 = ((A + 1.0) + (A - 1.0) * cosw - sqrtA2alpha) / a0;
         return c;
     }
     static Coeffs makeHighShelf(double sr, double f, double Q, double A)
@@ -152,11 +159,11 @@ private:
         const double sqrtA2alpha = 2.0 * std::sqrt(A) * alpha;
         const double a0 = (A + 1.0) - (A - 1.0) * cosw + sqrtA2alpha;
         Coeffs c;
-        c.b0 = static_cast<float>((A * ((A + 1.0) + (A - 1.0) * cosw + sqrtA2alpha)) / a0);
-        c.b1 = static_cast<float>((-2.0 * A * ((A - 1.0) + (A + 1.0) * cosw)) / a0);
-        c.b2 = static_cast<float>((A * ((A + 1.0) + (A - 1.0) * cosw - sqrtA2alpha)) / a0);
-        c.a1 = static_cast<float>((2.0 * ((A - 1.0) - (A + 1.0) * cosw)) / a0);
-        c.a2 = static_cast<float>(((A + 1.0) - (A - 1.0) * cosw - sqrtA2alpha) / a0);
+        c.b0 = (A * ((A + 1.0) + (A - 1.0) * cosw + sqrtA2alpha)) / a0;
+        c.b1 = (-2.0 * A * ((A - 1.0) + (A + 1.0) * cosw)) / a0;
+        c.b2 = (A * ((A + 1.0) + (A - 1.0) * cosw - sqrtA2alpha)) / a0;
+        c.a1 = (2.0 * ((A - 1.0) - (A + 1.0) * cosw)) / a0;
+        c.a2 = ((A + 1.0) - (A - 1.0) * cosw - sqrtA2alpha) / a0;
         return c;
     }
     static Coeffs makeHighPass(double sr, double f, double Q)
@@ -167,11 +174,11 @@ private:
         const double alpha = sinw / (2.0 * Q);
         const double a0 = 1.0 + alpha;
         Coeffs c;
-        c.b0 = static_cast<float>(((1.0 + cosw) / 2.0) / a0);
-        c.b1 = static_cast<float>((-(1.0 + cosw)) / a0);
-        c.b2 = static_cast<float>(((1.0 + cosw) / 2.0) / a0);
-        c.a1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.a2 = static_cast<float>((1.0 - alpha) / a0);
+        c.b0 = ((1.0 + cosw) / 2.0) / a0;
+        c.b1 = (-(1.0 + cosw)) / a0;
+        c.b2 = ((1.0 + cosw) / 2.0) / a0;
+        c.a1 = (-2.0 * cosw) / a0;
+        c.a2 = (1.0 - alpha) / a0;
         return c;
     }
     static Coeffs makeLowPass(double sr, double f, double Q)
@@ -182,11 +189,11 @@ private:
         const double alpha = sinw / (2.0 * Q);
         const double a0 = 1.0 + alpha;
         Coeffs c;
-        c.b0 = static_cast<float>(((1.0 - cosw) / 2.0) / a0);
-        c.b1 = static_cast<float>((1.0 - cosw) / a0);
-        c.b2 = static_cast<float>(((1.0 - cosw) / 2.0) / a0);
-        c.a1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.a2 = static_cast<float>((1.0 - alpha) / a0);
+        c.b0 = ((1.0 - cosw) / 2.0) / a0;
+        c.b1 = (1.0 - cosw) / a0;
+        c.b2 = ((1.0 - cosw) / 2.0) / a0;
+        c.a1 = (-2.0 * cosw) / a0;
+        c.a2 = (1.0 - alpha) / a0;
         return c;
     }
     static Coeffs makeNotch(double sr, double f, double Q)
@@ -197,11 +204,11 @@ private:
         const double alpha = sinw / (2.0 * Q);
         const double a0 = 1.0 + alpha;
         Coeffs c;
-        c.b0 = static_cast<float>(1.0 / a0);
-        c.b1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.b2 = static_cast<float>(1.0 / a0);
-        c.a1 = static_cast<float>((-2.0 * cosw) / a0);
-        c.a2 = static_cast<float>((1.0 - alpha) / a0);
+        c.b0 = 1.0 / a0;
+        c.b1 = (-2.0 * cosw) / a0;
+        c.b2 = 1.0 / a0;
+        c.a1 = (-2.0 * cosw) / a0;
+        c.a2 = (1.0 - alpha) / a0;
         return c;
     }
     // 1 次 HP/LP を biquad コンテナに詰める（b2=a2=0）
@@ -210,11 +217,11 @@ private:
         const double K = std::tan(3.14159265358979323846 * f / sr);
         const double denom = K + 1.0;
         Coeffs c;
-        c.b0 = static_cast<float>(1.0 / denom);
-        c.b1 = static_cast<float>(-1.0 / denom);
-        c.b2 = 0.0f;
-        c.a1 = static_cast<float>((K - 1.0) / denom);
-        c.a2 = 0.0f;
+        c.b0 = 1.0 / denom;
+        c.b1 = -1.0 / denom;
+        c.b2 = 0.0;
+        c.a1 = (K - 1.0) / denom;
+        c.a2 = 0.0;
         return c;
     }
     static Coeffs makeFirstOrderLP(double sr, double f)
@@ -223,24 +230,24 @@ private:
         const double denom = K + 1.0;
         const double g = K / denom;
         Coeffs c;
-        c.b0 = static_cast<float>(g);
-        c.b1 = static_cast<float>(g);
-        c.b2 = 0.0f;
-        c.a1 = static_cast<float>((K - 1.0) / denom);
-        c.a2 = 0.0f;
+        c.b0 = g;
+        c.b1 = g;
+        c.b2 = 0.0;
+        c.a1 = (K - 1.0) / denom;
+        c.a2 = 0.0;
         return c;
     }
 
-    struct SlopePlan { int numBiquads; bool has1stOrder; float biquadQs[4]; };
+    struct SlopePlan { int numBiquads; bool has1stOrder; double biquadQs[4]; };
     static const SlopePlan& slopeStagePlan(int slopeDbPerOct) noexcept
     {
         // Butterworth n 次の biquad 分解 Q = 1/(2·sin((2k-1)π/(2n)))
-        static const SlopePlan s6  = { 0, true,  { 0.0f,        0.0f,        0.0f,        0.0f        } };
-        static const SlopePlan s12 = { 1, false, { 0.70710678f, 0.0f,        0.0f,        0.0f        } };
-        static const SlopePlan s18 = { 1, true,  { 1.0f,        0.0f,        0.0f,        0.0f        } };
-        static const SlopePlan s24 = { 2, false, { 1.30656296f, 0.54119610f, 0.0f,        0.0f        } };
-        static const SlopePlan s36 = { 3, false, { 1.93185165f, 0.70710678f, 0.51763809f, 0.0f        } };
-        static const SlopePlan s48 = { 4, false, { 2.56291545f, 0.89997622f, 0.60134489f, 0.50979558f } };
+        static const SlopePlan s6  = { 0, true,  { 0.0,        0.0,        0.0,        0.0        } };
+        static const SlopePlan s12 = { 1, false, { 0.70710678, 0.0,        0.0,        0.0        } };
+        static const SlopePlan s18 = { 1, true,  { 1.0,        0.0,        0.0,        0.0        } };
+        static const SlopePlan s24 = { 2, false, { 1.30656296, 0.54119610, 0.0,        0.0        } };
+        static const SlopePlan s36 = { 3, false, { 1.93185165, 0.70710678, 0.51763809, 0.0        } };
+        static const SlopePlan s48 = { 4, false, { 2.56291545, 0.89997622, 0.60134489, 0.50979558 } };
         static const SlopePlan sdefault = s12;
 
         switch (slopeDbPerOct)
@@ -255,7 +262,7 @@ private:
         }
     }
 
-    static float clampf(float v, float lo, float hi) noexcept
+    static double clampd(double v, double lo, double hi) noexcept
     {
         return v < lo ? lo : (v > hi ? hi : v);
     }
@@ -264,9 +271,9 @@ private:
     {
         const BandSpec& s = active_[b];
         const double sr = sampleRate_;
-        const double f  = static_cast<double>(clampf(s.freqHz, 10.0f, static_cast<float>(sr * 0.49)));
-        const double q  = static_cast<double>(clampf(s.q,      0.1f,  18.0f));
-        const double g  = static_cast<double>(clampf(s.gainDb, -32.0f, 32.0f));
+        const double f  = clampd(s.freqHz, 10.0,  sr * 0.49);
+        const double q  = clampd(s.q,      0.1,   18.0);
+        const double g  = clampd(s.gainDb, -32.0, 32.0);
 
         // Bell/Shelf/Notch は単一 biquad
         if (s.type == Bell || s.type == LowShelf || s.type == HighShelf || s.type == Notch)
@@ -286,12 +293,12 @@ private:
 
         // HP/LP: Butterworth Q を各段に割り当て、gainDb で resonance 倍率をスケール
         const SlopePlan& plan = slopeStagePlan(s.slopeDbPerOct);
-        const float scale = static_cast<float>(std::pow(10.0, g / 20.0));
+        const double scale = std::pow(10.0, g / 20.0);
 
         int stage = 0;
         for (int i = 0; i < plan.numBiquads; ++i, ++stage)
         {
-            const float stageQ = clampf(plan.biquadQs[i] * scale, 0.1f, 18.0f);
+            const double stageQ = clampd(plan.biquadQs[i] * scale, 0.1, 18.0);
             coeffs_[b][stage] = (s.type == HighPass)
                 ? makeHighPass(sr, f, stageQ)
                 : makeLowPass (sr, f, stageQ);

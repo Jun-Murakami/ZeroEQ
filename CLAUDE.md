@@ -22,7 +22,7 @@
 
 - **C++/JUCE**:
   - `PluginProcessor` が APVTS を保持、`processBlock` で DSP チェーンを実行
-  - `ze::dsp::Equalizer`（`plugin/src/dsp/Equalizer.h/.cpp`）— 8 バンド × 2ch の `juce::dsp::IIR::Filter<float>` をカスケード
+  - `ze::dsp::Equalizer`（`plugin/src/dsp/Equalizer.h/.cpp`）— 8 バンド × 2ch の biquad（Transposed Direct Form II、係数も状態も double）をカスケード。`juce::dsp::IIR::Filter` は使わない（理由は `Equalizer.h` 冒頭）
   - `ze::dsp::Analyzer`（`plugin/src/dsp/Analyzer.h/.cpp`）— リングバッファ → FFT → log-freq 256 bin 化。Pre / Post 独立インスタンス。
   - `ze::dsp::MomentaryProcessor` — 400ms 窓の LKFS 積算（in/out それぞれ）。
   - I/O メータ値は `std::atomic<float>` で audio → UI に受け渡し（区間最大を `compare_exchange_weak` で更新）。
@@ -41,7 +41,7 @@
 
 ### DSP の要点
 
-- **IIR 係数**: `juce::dsp::IIR::Coefficients::makePeakFilter / makeLowShelf / makeHighShelf / makeHighPass / makeLowPass / makeNotch` を使用。Bell/Shelf は dB → リニア変換して渡す。
+- **IIR 係数**: `juce::dsp::IIR::ArrayCoefficients<double>::makePeakFilter / makeLowShelf / makeHighShelf / makeHighPass / makeLowPass / makeNotch` を使用。Bell/Shelf は dB → リニア変換して渡す。
 - **係数の再計算**: バンド毎に `std::atomic<bool> dirty_` を持ち、processBlock 冒頭でまとめて compare_exchange → rebuild。alloc が生じうるが、UI 操作頻度では実用上問題ない。
 - **全 OFF 時の完全バイパス**: `on` フラグが全て false の場合はフィルタを通さず、ゲインステージも 1.0 ならスキップ。
 - **Nyquist 付近の補正**: Bell のゲインが Nyquist に近いとカーブが歪む（cramping 未実装）。必要になったら bilinear prewarp / analog prototype 方式へ切替。
@@ -55,7 +55,7 @@
 
 ### オーディオスレッド原則
 
-- `processBlock` 内でのメモリ確保・ロック・ファイル I/O は禁止（IIR::Coefficients 差し替えの alloc は UI 操作頻度で許容）。
+- `processBlock` 内でのメモリ確保・ロック・ファイル I/O は禁止（係数の差し替えも alloc なし）。
 - メーター蓄積は `compare_exchange_weak` で区間最大を保持し、UI タイマーで `exchange` して取り出し。
 - パラメータ読み取りは `getRawParameterValue(...)->load()`。`AudioProcessorValueTreeState::Listener` は使わない（UI スレッドからのコールバック発火を避ける）。
 

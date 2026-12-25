@@ -53,6 +53,6 @@ TEST_CASE("The web demo sounds like the plugin", "[web-demo]")
                               std::min(128, numSamples - start));
 
         INFO("seed " << seed);
-        CHECK(maxDifference(prepareAndRender(*processor, input, sampleRate), fromDemo) < 1.0e-3);
+        CHECK(maxDifference(prepareAndRender(*processor, input, sampleRate), fromDemo) < 1.0e-6);
     }
 }

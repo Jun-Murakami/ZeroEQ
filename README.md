@@ -162,7 +162,7 @@ npm run build:web    # dist/ ready for static hosting
 npm run deploy:web   # requires firebase CLI + zeroeq-demo project
 ```
 
-The WASM binary is ~44 KB (Release -O3) and contains the full 11-band EQ + Pre/Post 4096-point FFT analyzer + meters. On Web, the UI sits inside a fixed-size card (960 × 650) with a transport bar above and a short description below.
+The WASM binary is ~47 KB (Release -O3) and contains the full 11-band EQ + Pre/Post 4096-point FFT analyzer + meters. On Web, the UI sits inside a fixed-size card (960 × 650) with a transport bar above and a short description below.
 
 ## Parameters
 
@@ -191,7 +191,7 @@ Per band (`i = 0..10`; slot roles are fixed in the UI layout):
 
 ### Biquad / state
 
-Each band instantiates up to **5 cascaded biquad stages** (enough for an 8th-order filter = 4 biquads + optional 1st-order). All filtering is done in Transposed Direct Form II with per-channel state. Coefficients come from the RBJ cookbook and are rebuilt whenever a band's parameters change; the old state is kept to avoid click-on-change artefacts.
+Each band instantiates up to **5 cascaded biquad stages** (enough for an 8th-order filter = 4 biquads + optional 1st-order). All filtering is done in 64-bit Transposed Direct Form II with per-channel state, so low bands stay exact at high sample rates. Coefficients come from the RBJ cookbook and are rebuilt whenever a band's parameters change; the old state is kept to avoid click-on-change artefacts.
 
 ### HP / LP: Butterworth per-stage Q
 
@@ -280,7 +280,7 @@ ZeroEQ/
 │  │  │  └─ WebParamState.ts      # Local WebSliderState / WebToggleState / WebComboBoxState
 │  │  └─ hooks/useBandParam.ts    # Reactive APVTS subscription per band (useSyncExternalStore)
 │  ├─ public-web/                 # Web-demo static assets (WASM, worklet, sample.mp3)
-│  │  ├─ wasm/zeroeq_dsp.wasm     # Compiled WASM DSP (~44 KB)
+│  │  ├─ wasm/zeroeq_dsp.wasm     # Compiled WASM DSP (~47 KB)
 │  │  └─ worklet/dsp-processor.js # AudioWorkletProcessor (instantiates WASM, drives buffers)
 │  ├─ vite.config.ts              # Plugin build (embedded into the native binary)
 │  ├─ vite.config.web.ts          # Web-demo SPA build (VITE_RUNTIME=web)
