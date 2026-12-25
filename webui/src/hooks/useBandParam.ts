@@ -8,7 +8,7 @@ import { BANDS, SLOPE_VALUES_DB, slopeIdxToDb, slopeDbToIdx, type SlopeDbPerOct 
 // バンド単位の APVTS 購読フック群。
 //
 // DAW ロード時 (BACKEND_LIVE=true):
-//   juce-framework-frontend-mirror にそのまま委譲。mirror は param ID ごとに
+//   @juce-framework/webview にそのまま委譲。mirror は param ID ごとに
 //   singleton を返すため、複数の hook 呼び出しは自動で同じ state を共有する。
 //
 // ブラウザプレビュー時 (BACKEND_LIVE=false):

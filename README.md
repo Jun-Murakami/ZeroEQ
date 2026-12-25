@@ -1,6 +1,6 @@
 # ZeroEQ
 
-A **zero-latency**, spectrum-analyzer-integrated parametric equalizer for broadcast, streaming, live, and mastering work. 11 fixed-slot bands of minimum-phase IIR (2× HPF + Low Shelf + 6× Bell + High Shelf + LPF), with per-band drag, overlaid on a Pre / Post FFT analyzer. Built with JUCE + WebView (Vite / React 19 / MUI 7). Ships as **VST3 / AU / AAX / Standalone** on Windows / macOS and **VST3 / LV2 / CLAP / Standalone** on Linux, plus a WebAssembly browser demo that reuses the exact same DSP.
+A **zero-latency**, spectrum-analyzer-integrated parametric equalizer for broadcast, streaming, live, and mastering work. 11 fixed-slot bands of minimum-phase IIR (2× HPF + Low Shelf + 6× Bell + High Shelf + LPF), with per-band drag, overlaid on a Pre / Post FFT analyzer. Built with JUCE + WebView (Vite / React 19 / MUI 9). Ships as **VST3 / AU / AAX / Standalone** on Windows / macOS and **VST3 / LV2 / CLAP / Standalone** on Linux, plus a WebAssembly browser demo that reuses the exact same DSP.
 
 You can find the demo site running on WebAssembly here.
 https://zeroeq-demo.web.app/
@@ -20,7 +20,7 @@ https://zeroeq-demo.web.app/
 - **Output stage** — dedicated -24..+24 dB Output Gain fader on the right, independent from the band gains.
 - **I/O metering** — Peak / RMS / Momentary LKFS (ITU-R BS.1770-4) are all computed every block and broadcast together. Out meter is displayed with its own dB scale.
 - **Stereo-true** — identical coefficients and envelope state per band, applied channel-by-channel, so the stereo image is preserved end-to-end.
-- **WebAssembly demo** — the same C++ DSP (11-band EQ + Pre/Post FFT analyzer + meters) compiled to WASM and driven by an `AudioWorklet`. The React UI is reused verbatim via a Vite alias that swaps `juce-framework-frontend-mirror` for a web shim that forwards parameter changes to the worklet.
+- **WebAssembly demo** — the same C++ DSP (11-band EQ + Pre/Post FFT analyzer + meters) compiled to WASM and driven by an `AudioWorklet`. The React UI is reused verbatim via a Vite alias that swaps `@juce-framework/webview` for a web shim that forwards parameter changes to the worklet.
 
 ## Layout
 
@@ -94,7 +94,7 @@ sudo apt install -y \
   libasound2-dev libjack-jackd2-dev libcurl4-openssl-dev \
   libfreetype-dev libfontconfig1-dev \
   libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
-  libxinerama-dev libxrandr-dev libxrender-dev \
+  libxinerama-dev libxrandr-dev libxrender-dev libxi-dev \
   libwebkit2gtk-4.1-dev libglu1-mesa-dev mesa-common-dev libgtk-3-dev
 
 git submodule update --init --recursive   # JUCE + clap-juce-extensions
@@ -135,7 +135,7 @@ Debug builds load the WebUI from `http://127.0.0.1:5173`. Release builds embed t
 
 ### Web demo (WebAssembly)
 
-The same C++ EQ + analyzer DSP is compiled to WebAssembly and driven by an `AudioWorklet` in the browser. The React UI is reused verbatim; a Vite alias swaps `juce-framework-frontend-mirror` for a local shim that owns the parameter state (58 params: 3 global + 11 bands × 5-6 fields each) and forwards every change to the AudioWorklet.
+The same C++ EQ + analyzer DSP is compiled to WebAssembly and driven by an `AudioWorklet` in the browser. The React UI is reused verbatim; a Vite alias swaps `@juce-framework/webview` for a local shim that owns the parameter state (58 params: 3 global + 11 bands × 5-6 fields each) and forwards every change to the AudioWorklet.
 
 ```bash
 # Build the WASM module (requires emsdk activated in the shell)
@@ -256,7 +256,7 @@ ZeroEQ/
 │  │  └─ fft.h                    # Tiny in-house Cooley-Tukey radix-2 forward FFT
 │  ├─ CMakeLists.txt
 │  └─ build.sh                    # emcmake + emmake, copies to webui/public-web/wasm/
-├─ webui/               # Vite + React 19 + MUI 7 frontend (plugin + web demo)
+├─ webui/               # Vite + React 19 + MUI 9 frontend (plugin + web demo)
 │  ├─ src/
 │  │  ├─ App.tsx                  # Layout, grid/card switching, dev-mode gating
 │  │  ├─ components/
@@ -272,10 +272,10 @@ ZeroEQ/
 │  │  │  ├─ WebTransportBar.tsx   # Web-demo only: play/pause/seek/loop/file upload
 │  │  │  ├─ WebDemoMenu.tsx       # Web-demo only: hamburger drawer (plugin downloads / sources)
 │  │  │  └─ ...
-│  │  ├─ bridge/juce.ts           # Plugin: juce-framework-frontend-mirror wrapper
+│  │  ├─ bridge/juce.ts           # Plugin: @juce-framework/webview wrapper
 │  │  ├─ bridge/web/              # Web demo: Vite alias targets
 │  │  │  ├─ WebAudioEngine.ts     # AudioContext + worklet bridge, message queue until WASM ready
-│  │  │  ├─ juce-shim.ts          # Parameter-state drop-in for the frontend-mirror API (58 params)
+│  │  │  ├─ juce-shim.ts          # Parameter-state drop-in for the @juce-framework/webview API (58 params)
 │  │  │  └─ WebParamState.ts      # Local WebSliderState / WebToggleState / WebComboBoxState
 │  │  └─ hooks/useBandParam.ts    # Reactive APVTS subscription per band (useSyncExternalStore)
 │  ├─ public-web/                 # Web-demo static assets (WASM, worklet, sample.mp3)

@@ -72,7 +72,7 @@ export const HorizontalParameter: React.FC<HorizontalParameterProps> = ({
     valueRef.current = value;
   }, [value]);
 
-  // log スキュー時でも frontend-mirror は線形解釈で scaled 値を送る仕様のため、
+  // log スキュー時でも @juce-framework/webview は線形解釈で scaled 値を送る仕様のため、
   //  log 正規化値ではなく scaled 値 → 線形正規化 の経路で渡す必要がある。
   const applyValue = (v: number) => setScaled(v, min, max);
 
