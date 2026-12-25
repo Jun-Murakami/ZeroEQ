@@ -1,6 +1,6 @@
 # ZeroEQ
 
-A **zero-latency**, spectrum-analyzer-integrated parametric equalizer for broadcast, streaming, live, and mastering work. 11 fixed-slot bands of minimum-phase IIR (2× HPF + Low Shelf + 6× Bell + High Shelf + LPF), with per-band drag, overlaid on a Pre / Post FFT analyzer. Built with JUCE + WebView (Vite / React 19 / MUI 9). Ships as **VST3 / AU / AAX / Standalone** on Windows / macOS and **VST3 / LV2 / CLAP / Standalone** on Linux, plus a WebAssembly browser demo that reuses the exact same DSP.
+A **zero-latency**, spectrum-analyzer-integrated parametric equalizer for broadcast, streaming, live, and mastering work. 11 fixed-slot bands of minimum-phase IIR (2× HPF + Low Shelf + 6× Bell + High Shelf + LPF), with per-band drag, overlaid on a Pre / Post FFT analyzer. Built with JUCE + WebView (Vite / React 19 / MUI 9). Ships as **VST3 / AU / AAX / CLAP / Standalone** on Windows / macOS and **VST3 / LV2 / CLAP / Standalone** on Linux, plus a WebAssembly browser demo that reuses the exact same DSP.
 
 You can find the demo site running on WebAssembly here.
 https://zeroeq-demo.web.app/
@@ -55,7 +55,7 @@ Linear-phase / natural-phase / dynamic-EQ / mid-side modes are on the roadmap; c
   - Linux: gcc 13+ / clang + the apt packages listed under [Building on Linux](#building-on-linux)
 - Node.js 18+ and npm (for the WebUI)
 - JUCE (included as a submodule)
-- `clap-juce-extensions` (also a git submodule, used only for the Linux CLAP target)
+- `clap-juce-extensions` (also a git submodule, used for the CLAP target on every platform)
 - Optional: AAX SDK for Pro Tools builds (drop at `aax-sdk/`)
 - Optional: Inno Setup 6 for the Windows installer
 - Optional: [Emscripten](https://emscripten.org) for the WebAssembly demo
@@ -73,7 +73,7 @@ cd webui && npm install && cd ..
 
 # 3. Build (Windows, Release distribution)
 powershell -ExecutionPolicy Bypass -File build_windows.ps1 -Configuration Release
-# → produces releases/<VERSION>/ZeroEQ_<VERSION>_Windows_VST3_AAX_Standalone.zip
+# → produces releases/<VERSION>/ZeroEQ_<VERSION>_Windows_VST3_AAX_CLAP_Standalone.zip
 #   and (if Inno Setup 6 is installed) ZeroEQ_<VERSION>_Windows_Setup.exe
 
 # 4. Build (macOS)
@@ -107,7 +107,7 @@ Output:
 - Auto-installed: `~/.vst3/ZeroEQ.vst3`, `~/.lv2/ZeroEQ.lv2`, `~/.clap/ZeroEQ.clap`
 - Distribution zip: `releases/<VERSION>/ZeroEQ_<VERSION>_Linux_VST3_LV2_CLAP_Standalone.zip`
 
-LV2 and CLAP are gated behind `if(UNIX AND NOT APPLE)` in CMake, so existing Windows / macOS release flows are unaffected. AU and AAX are skipped on Linux as expected.
+LV2 is gated behind `if(UNIX AND NOT APPLE)` in CMake, so it is built on Linux only. CLAP is built on Windows, macOS and Linux. AU and AAX are skipped on Linux as expected.
 
 ### Manual CMake build (for development)
 
@@ -292,7 +292,7 @@ ZeroEQ/
 ├─ JUCE/                # Submodule
 ├─ aax-sdk/             # Optional — place the AAX SDK here to enable AAX builds
 ├─ installer.iss        # Inno Setup script for Windows installer
-├─ build_windows.ps1    # Windows release build pipeline (WebUI + VST3 / AAX / Standalone + signing + installer)
+├─ build_windows.ps1    # Windows release build pipeline (WebUI + VST3 / CLAP / AAX / Standalone + signing + installer)
 ├─ build_macos.zsh      # macOS release build pipeline
 ├─ VERSION              # Single source of truth for the version string
 └─ LICENSE
