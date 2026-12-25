@@ -348,7 +348,8 @@ function App() {
             </Box>
             <Typography
               variant='caption'
-              color='text.secondary'
+              // クレジットは本文と同じ明るさ (灰色ではヘッダーの地の色に沈む)
+              color='textPrimary'
               onClick={() => setLicenseOpen(true)}
               sx={{ cursor: 'pointer' }}
               title='Licenses'
@@ -693,14 +694,14 @@ function App() {
           <>
             <Typography
               variant='caption'
-              color='text.secondary'
+              color='textSecondary'
               sx={{ mt: 1, textAlign: 'center', maxWidth: WEB_CARD_MAX_WIDTH, lineHeight: 1.8, px: 2 }}
             >
               ZeroEQ — zero-latency 11-band EQ with integrated spectrum analyzer.
             </Typography>
             <Typography
               variant='caption'
-              color='text.secondary'
+              color='textSecondary'
               sx={{ textAlign: 'center', maxWidth: WEB_CARD_MAX_WIDTH, lineHeight: 1, px: 2 }}
             >
               ゼロレイテンシーのスペアナ内蔵 11 バンド EQ です。
