@@ -5,7 +5,7 @@ import { useCallback, useSyncExternalStore } from 'react';
 // ============================================================================
 // 共有 preview param ストア（browser-only モード専用）
 //
-// DAW ロード時は juce-framework-frontend-mirror が各 param ID に対し
+// DAW ロード時は @juce-framework/webview が各 param ID に対し
 // singleton の SliderState を返すため、複数の hook 呼び出しは勝手に同期する。
 // ブラウザ単独プレビューでは mirror が機能しないので、同じ役割を module-level の
 // Map で担い、useSyncExternalStore 経由でリアクティブ購読する。

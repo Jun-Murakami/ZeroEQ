@@ -54,7 +54,7 @@
 
 ### UI/UX 原則
 
-- ダークテーマ前提。MUI v7、`@fontsource/jost` をデフォルトフォントに使用。
+- ダークテーマ前提。MUI v9、`@fontsource/jost` をデフォルトフォントに使用。
 - スペクトラムキャンバスは HiDPI 対応（`devicePixelRatio` を使って内部解像度を拡大）。
 - バンドノードの drag: Pointer Events で実装。X 軸 = freq（log）、Y 軸 = gain、Alt/Shift + drag で Q、ダブルクリックで on/off。具体仕様は UI 実装フェーズで確定。
 - 数値入力欄は `block-host-shortcuts` クラスでキーイベントの DAW 転送を抑制。
