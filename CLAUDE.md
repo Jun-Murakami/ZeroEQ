@@ -31,6 +31,13 @@
   - バンド relay / attachment は 8 バンド × 5 パラメータ（ON/TYPE/FREQ/GAIN/Q）= 40 本。`std::vector<std::unique_ptr<…>>` で保持し、ヘルパで populate。
   - フェーダーは `ParameterFader`（縦）と `HorizontalParameter`（横）に統一
   - スペクトラム描画は `<canvas>` 2D、30Hz タイマで emit された `spectrumUpdate` を消費
+  - `SpectrumEditor` はキャンバス 3 枚（grid / spectrum / eq）を重ね、それぞれ変わったときだけ描き直す:
+    grid はサイズと ±dB、spectrum は `spectrumUpdate` のフレーム（React の state を通さず ref + rAF で直接描く）、
+    eq（バンドの塗り・合成カーブ・ノード）はバンドの値・ホバー・ドラッグ・±dB・サイズ。応答は値が変わったバンド
+    だけ計算し直す（合成カーブはその和）。キャンバスのサイズは変わったときだけ設定し直し、解像度は最大 2 倍。
+  - バンドの値は `App` で購読しない（`SpectrumEditor`・各 `BandControlColumn`・`ResetAllButton` がそれぞれ購読）。
+    `App` が購読すると、ノブやノードを動かすたびに `App` 全体が再レンダする。
+  - `OutputMeterWidget` は `meterUpdate` を React の state にせず、rAF で 2 本のバーへ直接描く（`levelMeterPaint.ts`）。
 
 ### DSP の要点
 
@@ -199,7 +206,8 @@ webui/src/
   App.tsx                     ← メイン画面（11 バンド列 + SpectrumEditor + OUTPUT フェーダー）
   components/
     eq/                       ← EQ 固有（BandControlColumn / SpectrumEditor / InteractiveKnob など）
-    OutputMeterWidget.tsx     ← OUT メーター + dB 目盛り（meterUpdate を自分で購読）
+    OutputMeterWidget.tsx     ← OUT メーター + dB 目盛り（meterUpdate を自分で購読し、state にせず直接描く）
+    levelMeterPaint.ts        ← レベルメーターのバー 1 本の描画と dB 写像（VUMeter / OutputMeterWidget で共有）
     ParameterFader.tsx        ← 縦フェーダー（OUTPUT 用）
   bridge/
     juce.ts / web/            ← DAW ⇔ WebView / Web デモの両系統

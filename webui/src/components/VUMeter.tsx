@@ -2,23 +2,13 @@
 // Copyright (C) 2026 Jun Murakami
 import React, { useLayoutEffect, useRef } from 'react';
 import { Box, Typography } from '@mui/material';
+import { crisp, paintLevelBar, VISUAL_EXPONENT } from './levelMeterPaint';
 
 // メーター描画定数
 //  レンジは Threshold/Output フェーダー・GR メーターと揃えて 0..-30 dB。
 //  中点(-15)に設定して VISUAL_EXPONENT=1 の線形マッピングになる（GR と視覚的に揃う）。
 const METER_HEIGHT = 160;
 const DEFAULT_BAR_WIDTH = 24;
-const MIN_DB = -30;
-const TARGET_DB_AT_MID = -15;
-const LINEAR_AT_TARGET = (TARGET_DB_AT_MID - MIN_DB) / (0 - MIN_DB);
-const VISUAL_EXPONENT = Math.log(0.5) / Math.log(Math.max(1e-6, LINEAR_AT_TARGET));
-
-const dbToUnit = (db: number): number => {
-  const clamped = Math.max(MIN_DB, Math.min(0, db));
-  const linear = (clamped - MIN_DB) / (0 - MIN_DB);
-  return Math.pow(linear, VISUAL_EXPONENT);
-};
-const dbToY = (db: number, h: number): number => h - dbToUnit(db) * h;
 
 const setupHiDPICanvas = (canvas: HTMLCanvasElement, cssW: number, cssH: number): CanvasRenderingContext2D | null => {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -33,7 +23,6 @@ const setupHiDPICanvas = (canvas: HTMLCanvasElement, cssW: number, cssH: number)
   return ctx;
 };
 
-const crisp = (v: number, dpr: number): number => Math.round(v * dpr) / dpr + 0.5 / dpr;
 
 // ============================
 // レベルメーター（dB, 上=0dBFS）
@@ -58,37 +47,7 @@ export const LevelMeterBar: React.FC<{
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = setupHiDPICanvas(canvas, cssW, cssH);
-    if (!ctx) return;
-    const dpr = Math.max(1, window.devicePixelRatio || 1);
-
-    ctx.clearRect(0, 0, cssW, cssH);
-    ctx.fillStyle = '#333';
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    const grad = ctx.createLinearGradient(0, cssH, 0, 0);
-    grad.addColorStop(0, '#4fc3f7');
-    grad.addColorStop(0.6, '#4fc3f7');
-    grad.addColorStop(0.8, '#ffeb3b');
-    grad.addColorStop(1, '#ff5252');
-
-    const clamped = Math.max(MIN_DB, Math.min(0, level));
-    const yTop = dbToY(clamped, cssH);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, yTop, cssW, cssH - yTop);
-
-    // GR メーターと同じ目盛り値（0 と最下端を省いた中間値）を、
-    //  左側のみ短い線で引く。
-    ctx.strokeStyle = '#666';
-    ctx.lineWidth = 0.5;
-    [-3, -6, -9, -12, -18, -24].forEach((db) => {
-      const y = dbToY(db, cssH);
-      ctx.beginPath();
-      const ya = crisp(y, dpr);
-      ctx.moveTo(0, ya);
-      ctx.lineTo(cssW * 0.25, ya);
-      ctx.stroke();
-    });
+    paintLevelBar(canvas, cssW, cssH, level);
   }, [level, cssW, cssH]);
 
   const canvasEl = (

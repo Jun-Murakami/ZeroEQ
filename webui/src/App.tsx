@@ -47,28 +47,54 @@ const WEB_CARD_HEIGHT    = 650;
 const EQ_DB_RANGE_VALUES = [3, 6, 12, 24, 32] as const;
 const EQ_DB_RANGE_DEFAULT_IDX = 2; // ±12
 
+// オールリセット: 全 11 バンドを BANDS 定義のデフォルトに戻す（on/off も含む）。
+//  バンドの値を購読するのはこのボタンだけ（App 本体はバンドの変更で再レンダしない）。
+function ResetAllButton() {
+  const allBandStates = useAllBandStates();
+  const resetAllBands = () => {
+    allBandStates.forEach((s, i) => {
+      const def = BANDS[i];
+      s.setOn(def.defaultOn);
+      s.setFreqHz(def.defaultHz);
+      s.setGainDb(def.defaultGainDb);
+      s.setQ(def.defaultQ);
+      s.setSlopeDb(def.defaultSlopeDb);
+    });
+  };
+  return (
+    <Button
+      onClick={resetAllBands}
+      size='small'
+      variant='outlined'
+      sx={{
+        padding: '2px 8px',
+        minWidth: 0,
+        fontSize: '11px',
+        lineHeight: 1,
+        textTransform: 'none',
+        color: 'rgba(255,255,255,0.4)',
+        borderColor: 'rgba(255,255,255,0.12)',
+        '&:hover': {
+          color: 'rgba(255,255,255,0.85)',
+          borderColor: 'rgba(255,255,255,0.35)',
+          backgroundColor: 'rgba(255,255,255,0.04)',
+        },
+      }}
+    >
+      Reset All
+    </Button>
+  );
+}
+
 function App() {
   // スマホリモート（JmRemote）の Remote ボタンと、スマホの Identify による枠の点滅
   const remote = useRemote(IS_WEB_MODE);
   useHostShortcutForwarding();
   useGlobalZoomGuard();
 
-  // 全 11 バンドの APVTS 状態（SpectrumEditor で合成カーブ + ノード drag / ホイール操作）
-  //  OUT メーターと spectrum bins の購読は各子コンポーネントに内包してあるため、
-  //  App 自体は 30Hz のイベントで再レンダしない (band パラメータ変更時のみ)。
-  const allBandStates = useAllBandStates();
-  const bandsForSpectrum = allBandStates.map((s) => ({
-    on: s.on,
-    freqHz: s.freqHz,
-    gainDb: s.gainDb,
-    q: s.q,
-    slopeDb: s.slopeDb,
-    setOn: s.setOn,
-    setFreqHz: s.setFreqHz,
-    setGainDb: s.setGainDb,
-    setQ: s.setQ,
-    setSlopeDb: s.setSlopeDb,
-  }));
+  // バンドの APVTS 状態は App では購読しない（SpectrumEditor・各 BandControlColumn・
+  //  ResetAllButton がそれぞれ購読する）。App が購読すると、ノブやノードを動かすたびに
+  //  App 全体が再レンダする。OUT メーターと spectrum bins の購読も各子コンポーネントに内包。
 
   useEffect(() => {
     juceBridge.whenReady(() => {
@@ -144,17 +170,6 @@ function App() {
   // Web モード（カードが固定 960px 上限）では適用しない。
   const isCompact = useMediaQuery('(max-width:874px)') && !IS_WEB_MODE;
 
-  // オールリセット: 全 11 バンドを BANDS 定義のデフォルトに戻す（on/off も含む）。
-  const resetAllBands = () => {
-    allBandStates.forEach((s, i) => {
-      const def = BANDS[i];
-      s.setOn(def.defaultOn);
-      s.setFreqHz(def.defaultHz);
-      s.setGainDb(def.defaultGainDb);
-      s.setQ(def.defaultQ);
-      s.setSlopeDb(def.defaultSlopeDb);
-    });
-  };
 
   // リサイズハンドル用 drag 状態。
   //  onDragStart で現在サイズを記録 → onDrag で差分算出 → juceBridge 経由で
@@ -395,7 +410,6 @@ function App() {
             <SpectrumEditor
               width={spectrumSize.width}
               height={spectrumSize.height}
-              bands={bandsForSpectrum}
               eqDbMax={eqDbMax}
             />
             {/* EQ 縦軸スケール切替（左上、最大値ラベルの右） */}
@@ -449,27 +463,7 @@ function App() {
                 gap: 0.5,
               }}
             >
-              <Button
-                onClick={resetAllBands}
-                size='small'
-                variant='outlined'
-                sx={{
-                  padding: '2px 8px',
-                  minWidth: 0,
-                  fontSize: '11px',
-                  lineHeight: 1,
-                  textTransform: 'none',
-                  color: 'rgba(255,255,255,0.4)',
-                  borderColor: 'rgba(255,255,255,0.12)',
-                  '&:hover': {
-                    color: 'rgba(255,255,255,0.85)',
-                    borderColor: 'rgba(255,255,255,0.35)',
-                    backgroundColor: 'rgba(255,255,255,0.04)',
-                  },
-                }}
-              >
-                Reset All
-              </Button>
+              <ResetAllButton />
               <Button
                 onClick={toggleSpectrum}
                 size='small'
