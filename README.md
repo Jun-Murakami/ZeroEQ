@@ -46,6 +46,19 @@ The plugin window is resizable (minimum 875 × 450, default 875 × 450).
 
 Linear-phase / natural-phase / dynamic-EQ / mid-side modes are on the roadmap; current implementation is minimum-phase, full-stereo only.
 
+## Using the plugin in GarageBand
+
+The first time you insert ZeroEQ in GarageBand, macOS may ask whether to lower GarageBand's security settings. It asks because the plugin declares that it uses files and the network.
+
+1. Choose the button that lowers the security settings.
+2. Quit GarageBand and open it again. Until you do, the plugin shows a warning mark and its window does not open.
+
+You only need to do this once. Logic Pro does not need this step.
+
+## Remote control from your phone
+
+ZeroEQ 1.5.0 and later can be controlled from a phone or tablet on the same Wi-Fi, with nothing to install on the phone. Install **JmRemote Hub** on the computer that runs your DAW and pair your phone with a QR code. We recommend adding the page to your phone's Home Screen, so that you can open it with one tap. See [JmRemote](https://github.com/Jun-Murakami/JmRemote#readme) for the setup.
+
 ## Requirements
 
 - CMake 3.22+
