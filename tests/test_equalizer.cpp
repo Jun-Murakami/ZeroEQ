@@ -191,6 +191,7 @@ TEST_CASE("BYPASS and all bands off leave the samples untouched", "[eq]")
 
     const auto bypassed = makeProcessor();
     setBand(*bypassed, { 4, Bell, 1000.0f, 12.0f, 1.0f });
+    setParameter(*bypassed, ze::id::OUTPUT_GAIN.getParamID(), 6.0f);
     setParameter(*bypassed, ze::id::BYPASS.getParamID(), 1.0f);
     CHECK(identical(prepareAndRender(*bypassed, input, 48000.0), input));
 

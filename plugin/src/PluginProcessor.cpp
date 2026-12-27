@@ -271,10 +271,21 @@ void ZeroEQAudioProcessor::setCurrentProgram(int) {}
 const juce::String ZeroEQAudioProcessor::getProgramName(int) { return {}; }
 void ZeroEQAudioProcessor::changeProgramName(int, const juce::String&) {}
 
+juce::AudioProcessorParameter* ZeroEQAudioProcessor::getBypassParameter() const
+{
+    // LV2 では DAW のバイパスが別の口（lv2:enabled）で届き、ここで返したパラメータは毎ブロック上書きされて
+    //  スマホから切り替えられない。返さなければ、DAW のバイパスは JUCE が、スマホのバイパスは processBlock が扱う
+    if (wrapperType == wrapperType_LV2)
+        return nullptr;
+    return parameters.getParameter(ze::id::BYPASS.getParamID());
+}
+
 void ZeroEQAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     const int numCh = juce::jmax(1, getTotalNumOutputChannels());
     equalizer.prepare(sampleRate, numCh, samplesPerBlock);
+    bypassSwitch.prepare(sampleRate, getMainBusNumOutputChannels(), samplesPerBlock,
+                         parameters.getRawParameterValue(ze::id::BYPASS.getParamID())->load() > 0.5f);
     pullBandParamsIntoDSP();
 
     inputMomentary.prepareToPlay(sampleRate, samplesPerBlock);
@@ -335,6 +346,7 @@ void ZeroEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     const int   anaMode   = juce::jlimit(0, 3, static_cast<int>(parameters.getRawParameterValue(ze::id::ANALYZER_MODE.getParamID())->load() + 0.5f));
 
     pullBandParamsIntoDSP();
+    bypassSwitch.captureInput(buffer, getMainBusNumInputChannels(), bypass);
 
     // --- 入力メータ + Pre アナライザ ---
     {
@@ -361,8 +373,7 @@ void ZeroEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         preAnalyzer.pushBlock(buffer);
 
     // --- EQ 本体 ---
-    if (! bypass)
-        equalizer.processBlock(buffer);
+    equalizer.processBlock(buffer);
 
     // --- 出力ゲイン ---
     const float outGainLin = std::pow(10.0f, outGainDb / 20.0f);
@@ -371,6 +382,8 @@ void ZeroEQAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         for (int ch = 0; ch < numChannels; ++ch)
             buffer.applyGain(ch, 0, numSamples, outGainLin);
     }
+
+    bypassSwitch.apply(buffer);
 
     // --- 出力メータ + Post アナライザ ---
     {

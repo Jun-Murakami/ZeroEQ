@@ -84,7 +84,7 @@
 
 グローバル:
 
-- `BYPASS`:        bool, 既定 false
+- `BYPASS`:        bool, 既定 false。DAW のバイパスも同じパラメータ（`getBypassParameter`。LV2 だけは nullptr）。処理は続けたまま、`util/BypassSwitch.h` が 10ms のクロスフェードで入力の音に切り替える。`OUTPUT_GAIN` も掛からない
 - `OUTPUT_GAIN`:   float, -24..+24 dB, 既定 0
 - `ANALYZER_MODE`: choice [Off, Pre, Post, Pre+Post], 既定 Post
 

@@ -183,7 +183,7 @@ Global:
 
 | ID              | Type   | Range                          | Default   | Notes                                                   |
 | --------------- | ------ | ------------------------------ | --------- | ------------------------------------------------------- |
-| `BYPASS`        | bool   | off / on                       | off       | Bit-identical passthrough when on.                      |
+| `BYPASS`        | bool   | off / on                       | off       | Same as the host's bypass. Bit-identical passthrough, output gain included; switching is a 10 ms crossfade. |
 | `OUTPUT_GAIN`   | float  | -24..+24 dB                    | 0 dB      | Applied after the band chain.                           |
 | `ANALYZER_MODE` | choice | Off / Pre / Post / Pre+Post    | Pre+Post  | Controls which FFTs run and are emitted to the UI.      |
 
