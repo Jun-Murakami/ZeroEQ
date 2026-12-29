@@ -240,7 +240,7 @@ ZeroEQ reports **0 samples** to the host. To confirm in your DAW:
 
 ## Host compatibility notes
 
-- **Pro Tools (AAX) on Windows**: the editor injects `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-device-scale-factor=1` before constructing WebView2 so the UI renders at 1× inside Pro Tools' DPI-virtualised window. It also defers a `setSize()` enforcement on the next message-loop iteration to overcome hosts that open the plugin below the declared minimum size.
+- **Pro Tools (AAX) on Windows**: the UI follows the scale of the display, as in other hosts. The editor defers a `setSize()` enforcement on the next message-loop iteration to overcome hosts that open the plugin below the declared minimum size.
 - **All hosts**: a per-monitor DPI poll runs on a 60 Hz timer and forces a re-layout when the DPI scale factor changes (useful when dragging the plugin window between monitors).
 - **Custom resize grip**: a 24×24 transparent overlay sits in the bottom-right corner with a small dot pattern; dragging it posts `window_action("resizeTo", w, h)` back to the native side, which clamps to `kMinWidth × kMinHeight = 875 × 450` and applies the new size to the host window.
 

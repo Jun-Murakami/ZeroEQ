@@ -139,39 +139,6 @@ static void queryWindowDpi(HWND hwnd, int& outDpi, double& outScale)
 
 } // namespace
 
-// WebView2/Chromium の起動前にコマンドライン引数（--force-device-scale-factor=1）を
-// 注入。ProTools Windows (AAX) 等 DPI 非対応ホスト対策。
-static juce::WebBrowserComponent::Options makeWebViewOptionsWithPreLaunchArgs(const juce::AudioProcessor& /*processor*/)
-{
-   #if defined(JUCE_WINDOWS)
-    if (juce::PluginHostType().isProTools()
-        && juce::PluginHostType::getPluginLoadedAs() == juce::AudioProcessor::WrapperType::wrapperType_AAX)
-    {
-        const char* kEnvName = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-        const char* kArg     = "--force-device-scale-factor=1";
-
-        char*  existing = nullptr;
-        size_t len = 0;
-        if (_dupenv_s(&existing, &len, kEnvName) == 0 && existing != nullptr)
-        {
-            std::string combined(existing);
-            free(existing);
-            if (combined.find("--force-device-scale-factor") == std::string::npos)
-            {
-                if (! combined.empty()) combined += ' ';
-                combined += kArg;
-                _putenv_s(kEnvName, combined.c_str());
-            }
-        }
-        else
-        {
-            _putenv_s(kEnvName, kArg);
-        }
-    }
-   #endif
-    return juce::WebBrowserComponent::Options{};
-}
-
 //==============================================================================
 //  バンド relay / attachment を populate するヘルパ
 //==============================================================================
@@ -235,7 +202,7 @@ ZeroEQAudioProcessorEditor::ZeroEQAudioProcessorEditor(ZeroEQAudioProcessor& p)
       bandSlopeAttachments  { makeBandAttachments<juce::WebComboBoxParameterAttachment>    (p.getState(), bandSlopeRelays, &ze::id::bandSlopeID) },
       webView{
           [this]() {
-              auto opts = makeWebViewOptionsWithPreLaunchArgs(audioProcessor)
+              auto opts = juce::WebBrowserComponent::Options{}
                   .withBackend(juce::WebBrowserComponent::Options::Backend::webview2)
                   .withWinWebView2Options(
                       juce::WebBrowserComponent::Options::WinWebView2{}
